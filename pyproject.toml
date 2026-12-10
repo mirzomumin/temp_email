@@ -1,11 +1,12 @@
 [project]
 name = "temp-email"
 version = "0.1.0"
-description = "Add your description here"
+description = "Disposable email inboxes fed by Cloudflare, AWS SES and Mailgun webhooks"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "aiosqlite>=0.22.1",
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
     "boto3>=1.44.22",
     "cryptography>=51.0.1",
     "fastapi>=0.166.0",
@@ -15,3 +16,21 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.1.10",
     "uvicorn[standard]>=0.56.0",
 ]
+
+[dependency-groups]
+dev = [
+    "async-factory-boy>=1.0.1",
+    "factory-boy>=3.3.3",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+addopts = "-q --strict-markers"
