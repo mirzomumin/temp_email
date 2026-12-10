@@ -13,10 +13,6 @@ EMAIL_PROVIDERS = frozenset({CLOUDFLARE, AWS_SES, MAILGUN})
 class Settings(BaseSettings):
     DATABASE_URL: str
 
-    # Mailboxes
-    MAILBOX_DOMAINS: Annotated[list[str], NoDecode] = ["example.com"]
-    MAILBOX_TTL_MINUTES: int = 60
-    MAILBOX_CLEANUP_INTERVAL_SECONDS: int = 300
     MAX_EMAIL_SIZE_BYTES: int = 10 * 1024 * 1024  # 10 MiB
 
     # Inbound email providers: only enabled providers accept webhooks.
@@ -38,7 +34,6 @@ class Settings(BaseSettings):
     )
 
     @field_validator(
-        "MAILBOX_DOMAINS",
         "ENABLED_EMAIL_PROVIDERS",
         "AWS_SNS_TOPIC_ARNS",
         mode="before",
@@ -49,16 +44,13 @@ class Settings(BaseSettings):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
 
-    @field_validator("MAILBOX_DOMAINS", "ENABLED_EMAIL_PROVIDERS")
+    @field_validator("ENABLED_EMAIL_PROVIDERS")
     @classmethod
     def lowercase(cls, value: list[str]) -> list[str]:
         return [item.lower() for item in value]
 
     @model_validator(mode="after")
     def check_email_providers(self) -> Self:
-        if not self.MAILBOX_DOMAINS:
-            raise ValueError("MAILBOX_DOMAINS must contain at least one domain")
-
         unknown = set(self.ENABLED_EMAIL_PROVIDERS) - EMAIL_PROVIDERS
         if unknown:
             raise ValueError(f"Unknown email providers: {', '.join(sorted(unknown))}")

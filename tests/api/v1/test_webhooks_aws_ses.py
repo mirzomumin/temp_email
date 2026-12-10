@@ -13,6 +13,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.dependencies.email_providers import get_aws_ses_provider
 from src.infrastructure.email.parser import EmailParser
 from src.infrastructure.email.providers import aws_ses
 from src.infrastructure.email.providers.aws_ses import (
@@ -21,7 +22,6 @@ from src.infrastructure.email.providers.aws_ses import (
 )
 from src.main import app
 from src.models import EmailMessage
-from src.router.v1.webhooks import get_aws_ses_provider
 from tests.emails import build_raw_email
 from tests.factories import MailboxFactory
 
