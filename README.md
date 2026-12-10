@@ -177,6 +177,8 @@ uv run pre-commit run --all-files
 │   ├── core/
 │   │   ├── config.py              # Settings (pydantic-settings, .env)
 │   │   └── security.py            # Mailbox token hashing, random local parts
+│   ├── dependencies/
+│   │   └── email_providers.py     # FastAPI dependencies that build providers and verifiers from settings
 │   ├── db/
 │   │   ├── base.py                # Declarative Base + BaseModel (uuid7 id, timestamps)
 │   │   └── session.py             # Async engine, sessionmaker, SessionDep
@@ -217,7 +219,8 @@ router (provider enabled?) → InboundEmailService
     → IncomingEmailProcessor → repositories
 ```
 
-- **router** — HTTP concerns and dependency injection of providers and verifiers
+- **router** — HTTP concerns only (path/header parsing, response models)
+- **dependencies** — FastAPI dependencies that build providers and verifiers from settings and hide disabled providers
 - **service** — orchestration, `HTTPException` mapping, transaction commits
 - **infrastructure** — provider adapters, MIME parsing and delivery; no HTTP awareness
 - **repository** — SQLAlchemy statements
