@@ -1,4 +1,4 @@
-# Temp Email
+# TEMP EMAIL
 
 A FastAPI service for disposable email inboxes. Clients create a short-lived
 mailbox, receive mail in it, and read it through the API. Inbound mail arrives
