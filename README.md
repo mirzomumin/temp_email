@@ -1,14 +1,18 @@
 # TEMP EMAIL
 
-A FastAPI service for disposable email inboxes. Clients create a short-lived
-mailbox, receive mail in it, and read it through the API. Inbound mail arrives
-through provider webhooks: Cloudflare Email Workers, AWS SES (via SNS) and
-Mailgun. Each provider translates its own payload into a common `IncomingEmail`,
-which a provider-agnostic processor delivers to the mailbox.
+A FastAPI service that receives email for disposable inboxes. Inbound mail
+arrives through provider webhooks: Cloudflare Email Workers, AWS SES (via SNS)
+and Mailgun. Each provider translates its own payload into a common
+`IncomingEmail`, which a provider-agnostic processor stores in the recipient's
+mailbox.
+
+The service only receives mail. Mailboxes are created, and stored messages are
+read, by another system working directly with the same database: this service
+stores mail only for an address that has a non-expired row in `mailboxes`.
 
 - **Runtime:** Python 3.14, FastAPI, Uvicorn
 - **Database:** PostgreSQL 18 via SQLAlchemy 2 (async, `asyncpg`), migrations with Alembic
-- **Auth:** per-mailbox opaque tokens stored as SHA-256 hashes; each webhook authenticates with its provider's own scheme
+- **Auth:** each webhook authenticates with its provider's own scheme
 - **Tooling:** `uv` for dependency management, `pytest` + `factory_boy` for tests, `ruff` via pre-commit
 
 ## Requirements
@@ -35,9 +39,6 @@ DB_USER=postgres
 DB_PASS=postgres
 DB_NAME=temp_email
 
-MAILBOX_DOMAINS=example.com
-MAILBOX_TTL_MINUTES=60
-
 ENABLED_EMAIL_PROVIDERS=cloudflare
 CLOUDFLARE_WEBHOOK_SECRET=change-me
 ```
@@ -46,9 +47,6 @@ CLOUDFLARE_WEBHOOK_SECRET=change-me
 | --- | --- | --- | --- |
 | `DATABASE_URL` | yes | — | Async SQLAlchemy DSN (`postgresql+asyncpg://…`) |
 | `DB_USER`, `DB_PASS`, `DB_NAME` | for Compose | — | Credentials the `postgres` container is created with |
-| `MAILBOX_DOMAINS` | no | `example.com` | Comma-separated domains mailboxes can be created on; the first is the default |
-| `MAILBOX_TTL_MINUTES` | no | `60` | Mailbox lifetime |
-| `MAILBOX_CLEANUP_INTERVAL_SECONDS` | no | `300` | How often expired mailboxes (and their messages) are deleted |
 | `MAX_EMAIL_SIZE_BYTES` | no | `10485760` | Largest accepted email |
 | `ENABLED_EMAIL_PROVIDERS` | no | empty | Comma-separated: `cloudflare`, `aws-ses`, `mailgun`. Disabled providers' webhooks return `404` |
 | `CLOUDFLARE_WEBHOOK_SECRET` | with `cloudflare` | — | Bearer secret the Email Worker sends |
@@ -91,30 +89,7 @@ make web
 
 ## Endpoints
 
-All routes are mounted under `/api/v1`.
-
-### Mailboxes
-
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/api/v1/mailboxes/domains` | Domains mailboxes can be created on |
-| `POST` | `/api/v1/mailboxes` | Create a mailbox (`{"local_part"?, "domain"?}`); the access token is returned once |
-| `GET` | `/api/v1/mailboxes/{id}` | Mailbox detail with message and unread counts |
-| `DELETE` | `/api/v1/mailboxes/{id}` | Delete a mailbox and its messages |
-
-Every route except `POST` and `/domains` needs the `X-Mailbox-Token` header. A
-wrong token returns `401`, and an expired mailbox returns `410`. Creating an
-address that an expired (but not yet purged) mailbox holds replaces it.
-
-### Email messages
-
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/api/v1/mailboxes/{id}/messages` | List messages, newest first; `?limit=`, `?offset=`, `?unread_only=` |
-| `GET` | `/api/v1/mailboxes/{id}/messages/{message_id}` | Message detail with text and HTML bodies; marks it read |
-| `DELETE` | `/api/v1/mailboxes/{id}/messages/{message_id}` | Delete a message |
-
-HTML bodies are untrusted: sanitize them or render them in a sandboxed iframe.
+The service exposes only provider webhooks, mounted under `/api/v1/webhooks`.
 
 ### Webhooks
 
@@ -128,6 +103,8 @@ HTML bodies are untrusted: sanitize them or render them in a sandboxed iframe.
 Mail for unknown or expired mailboxes is acknowledged with `200` and
 `"accepted": false`, so providers don't retry it. Redelivery of a message
 already stored (same `Message-ID` in the same mailbox) reports `duplicate`.
+Stored HTML bodies are untrusted: whatever displays them must sanitize them or
+render them in a sandboxed iframe.
 
 - **Cloudflare:** the Email Worker script is in the docstring of `src/infrastructure/email/providers/cloudflare.py`.
 - **AWS SES:** create a receipt rule with an S3 action (recommended; set `AWS_SES_S3_BUCKET`) or an SNS action with Base64 encoding, publishing to a topic listed in `AWS_SNS_TOPIC_ARNS`, and subscribe the webhook URL to it over HTTPS.
@@ -173,10 +150,9 @@ uv run pre-commit run --all-files
 ├── Makefile                       # web / test / test-cov / db / migrate
 ├── pyproject.toml
 ├── src/
-│   ├── main.py                    # FastAPI app, /api router, expired-mailbox cleanup task
+│   ├── main.py                    # FastAPI app, /api router
 │   ├── core/
-│   │   ├── config.py              # Settings (pydantic-settings, .env)
-│   │   └── security.py            # Mailbox token hashing, random local parts
+│   │   └── config.py              # Settings (pydantic-settings, .env)
 │   ├── dependencies/
 │   │   └── email_providers.py     # FastAPI dependencies that build providers and verifiers from settings
 │   ├── db/
@@ -195,23 +171,20 @@ uv run pre-commit run --all-files
 │   │       └── mailgun.py
 │   ├── models/                    # Mailbox, EmailMessage
 │   ├── repositories/              # Data access (plain SQLAlchemy statements)
-│   ├── schemas/                   # Pydantic request/response models
-│   ├── services/                  # Business logic, HTTP error mapping, commits
-│   │   ├── mailbox.py
-│   │   ├── email_message.py
+│   ├── schemas/                   # Webhook response models
+│   ├── services/
 │   │   └── inbound_email.py       # Webhook orchestration: authenticate → normalize → deliver
-│   └── router/v1/                 # /mailboxes, /mailboxes/{id}/messages, /webhooks
+│   └── router/v1/webhooks.py      # /webhooks/cloudflare, /aws-ses, /mailgun
 └── tests/
     ├── conftest.py                # Test DB, transactional session, HTTP client fixtures
     ├── factories.py               # factory_boy factories
-    ├── api/v1/                    # Endpoint tests (mailboxes, messages, each webhook)
-    └── unit/                      # Parser and security helpers
+    ├── api/v1/                    # Webhook tests, one module per provider
+    └── unit/                      # Parser tests
 ```
 
 ### Layering
 
-Mailbox requests flow `router → service → repository → model`. Webhooks add the
-inbound email pipeline:
+Webhook requests flow through the inbound email pipeline:
 
 ```
 router (provider enabled?) → InboundEmailService
@@ -219,7 +192,7 @@ router (provider enabled?) → InboundEmailService
     → IncomingEmailProcessor → repositories
 ```
 
-- **router** — HTTP concerns only (path/header parsing, response models)
+- **router** — HTTP concerns only (headers, response models)
 - **dependencies** — FastAPI dependencies that build providers and verifiers from settings and hide disabled providers
 - **service** — orchestration, `HTTPException` mapping, transaction commits
 - **infrastructure** — provider adapters, MIME parsing and delivery; no HTTP awareness

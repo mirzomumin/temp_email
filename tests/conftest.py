@@ -3,7 +3,6 @@ import os
 # Provider credentials are owned by the test suite: set them before `src` reads
 # its settings, so a developer's .env cannot change what the tests exercise.
 os.environ.update(
-    MAILBOX_DOMAINS="example.com,test.dev",
     ENABLED_EMAIL_PROVIDERS="cloudflare,aws-ses,mailgun",
     CLOUDFLARE_WEBHOOK_SECRET="cloudflare-test-secret",
     MAILGUN_SIGNING_KEY="mailgun-test-key",
@@ -29,7 +28,7 @@ from src.core.config import settings
 from src.db.base import Base
 from src.db.session import get_db
 from src.main import app
-from tests.factories import EmailMessageFactory, MailboxFactory
+from tests.factories import MailboxFactory
 
 
 def _test_database_url() -> Any:
@@ -120,15 +119,10 @@ async def client(db: AsyncSession) -> AsyncGenerator[AsyncClient]:
 @pytest.fixture
 def _bound_factories(db: AsyncSession) -> None:
     """Point every factory at the transaction this test runs in."""
-    for factory_class in (MailboxFactory, EmailMessageFactory):
+    for factory_class in (MailboxFactory,):
         factory_class._meta.sqlalchemy_session = db
 
 
 @pytest.fixture
 def mailbox_factory(_bound_factories: None) -> type[MailboxFactory]:
     return MailboxFactory
-
-
-@pytest.fixture
-def email_message_factory(_bound_factories: None) -> type[EmailMessageFactory]:
-    return EmailMessageFactory
